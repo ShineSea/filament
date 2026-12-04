@@ -332,6 +332,7 @@ public:
          * The texture id is backend-specific:
          *   - OpenGL: GLuint texture ID
          *   - Metal: id<MTLTexture>
+         *   - Vulkan (64-bit): VkImage cast to intptr_t
          *
          * With Metal, the id<MTLTexture> object should be cast to an intptr_t using
          * CFBridgingRetain to transfer ownership to Filament. Filament will release ownership of
@@ -345,6 +346,17 @@ public:
          *  // after using texture:
          *  engine->destroy(filamentTexture);   // metalTexture is released
          * ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+         *
+         * Vulkan imports use an image created on the Engine's VkDevice. The image must be a
+         * sampleable 2D RGBA16F, R32F, or DEPTH32F image with one mip level and one sample.
+         * The size, format, and usage provided to the Builder must match the image.
+         *
+         * Before Filament uses the image, put it in VK_IMAGE_LAYOUT_GENERAL if the texture usage
+         * includes DEPTH_ATTACHMENT. Use VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL otherwise.
+         * Filament tracks this initial layout without transitioning the image during import.
+         * Synchronize any external access with Filament and restore its layout before reuse.
+         * The caller retains ownership of the image and memory. After destroying the Filament
+         * texture, wait for Filament to finish using it before freeing the image or memory.
          *
          * @warning This method should be used as a last resort. This API is subject to change or
          * removal.

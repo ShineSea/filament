@@ -1005,9 +1005,34 @@ void VulkanDriver::createTextureExternalImagePlaneR(Handle<HwTexture> th,
 void VulkanDriver::importTextureCommon(Handle<HwTexture> th, intptr_t id,
         SamplerType target, uint8_t levels,
         TextureFormat format, uint8_t samples, uint32_t w, uint32_t h, uint32_t depth,
-        TextureUsage usage, utils::ImmutableCString&& tag) {
-    // not supported in this backend
-    assert_invariant(false && "Not supported in Vulkan backend");
+        TextureUsage usage, bool asynchronous, utils::ImmutableCString&& tag) {
+    FVK_SYSTRACE_SCOPE();
+    FILAMENT_CHECK_PRECONDITION(sizeof(id) >= sizeof(VkImage) && id != 0)
+            << "Vulkan texture import requires a non-null VkImage that fits in intptr_t";
+    FILAMENT_CHECK_PRECONDITION(target == SamplerType::SAMPLER_2D
+                                && depth == 1 && levels == 1 && samples == 1)
+            << "Vulkan texture import requires a single-sampled 2D image with one mip level";
+    FILAMENT_CHECK_PRECONDITION(format == TextureFormat::RGBA16F || format == TextureFormat::R32F
+                                || format == TextureFormat::DEPTH32F)
+            << "Vulkan texture import supports RGBA16F, R32F, and DEPTH32F";
+    FILAMENT_CHECK_PRECONDITION(any(usage & TextureUsage::SAMPLEABLE))
+            << "Imported Vulkan textures must be sampleable";
+
+#if VK_USE_64_BIT_PTR_DEFINES
+    VkImage const image = reinterpret_cast<VkImage>(id);
+#else
+    VkImage const image = static_cast<VkImage>(static_cast<uintptr_t>(id));
+#endif
+    auto texture = resource_ptr<VulkanTexture>::make(&mResourceManager, th, mContext,
+            mPlatform->getDevice(), mAllocator, &mResourceManager, &mCommands, image,
+            VK_NULL_HANDLE, fvkutils::getVkFormat(format), VK_NULL_HANDLE, VK_NULL_HANDLE,
+            VK_NULL_HANDLE, Platform::ExternalImageHandle(), levels, samples, w, h, depth,
+            usage, mStagePool, format);
+
+    // The caller supplies the image in its default layout and retains ownership of its memory.
+    texture->setLayout(texture->getPrimaryViewRange(), texture->getDefaultLayout());
+    texture->asynchronous = asynchronous;
+    texture.inc();
     mResourceManager.associateHandle(th.getId(), std::move(tag));
 }
 
@@ -1015,7 +1040,7 @@ void VulkanDriver::importTextureR(Handle<HwTexture> th, intptr_t id,
         SamplerType target, uint8_t levels,
         TextureFormat format, uint8_t samples, uint32_t w, uint32_t h, uint32_t depth,
         TextureUsage usage, utils::ImmutableCString&& tag) {
-    importTextureCommon(th, id, target, levels, format, samples, w, h, depth, usage,
+    importTextureCommon(th, id, target, levels, format, samples, w, h, depth, usage, false,
             std::move(tag));
 }
 
@@ -1024,11 +1049,8 @@ void VulkanDriver::importTextureAsyncR(Handle<HwTexture> th, intptr_t id,
         TextureFormat format, uint8_t samples, uint32_t w, uint32_t h, uint32_t depth,
         TextureUsage usage, CallbackHandler* handler, AsyncCallback callback,
         void* user, utils::ImmutableCString&& tag) {
-    importTextureCommon(th, id, target, levels, format, samples, w, h, depth, usage,
+    importTextureCommon(th, id, target, levels, format, samples, w, h, depth, usage, true,
             std::move(tag));
-    // Still fire the callback to avoid deadlocking the frontend's `CountdownCallbackHandler`. In
-    // release builds where the assert is compiled out, an unfired callback would leave
-    // mCreationStatus stuck at CREATING, causing deferred destruction to spin forever.
     scheduleAsyncCallback(handler, callback, user, AsyncCallStatus::COMPLETED);
 }
 

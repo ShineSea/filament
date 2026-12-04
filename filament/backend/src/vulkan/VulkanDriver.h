@@ -123,7 +123,7 @@ private:
             backend::TextureSwizzle a, utils::ImmutableCString&& tag);
     void importTextureCommon(Handle<HwTexture> th, intptr_t id, SamplerType target, uint8_t levels,
             TextureFormat format, uint8_t samples, uint32_t w, uint32_t h, uint32_t depth,
-            TextureUsage usage, utils::ImmutableCString&& tag);
+            TextureUsage usage, bool asynchronous, utils::ImmutableCString&& tag);
     void setVertexBufferObjectCommon(resource_ptr<VulkanVertexBuffer> vb, uint32_t index,
             resource_ptr<VulkanBufferObject> bo);
     void updateIndexBufferCommon(resource_ptr<VulkanIndexBuffer> ib, BufferDescriptor&& p,
